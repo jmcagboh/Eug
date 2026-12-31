@@ -264,10 +264,21 @@ const ORDER_STATUSES = ['nouvelle', 'confirmee', 'en_preparation', 'livree', 'an
 
 // ─────────────────────────── Routeur ───────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const url = new URL(req.url || '/api', 'http://localhost')
-  const parts = url.pathname.split('/').filter(Boolean)
-  if (parts[0] === 'api') parts.shift()
-  const route = parts.join('/')
+  const url = new URL(req.url || '/api/volt', 'http://localhost')
+  // Le rewrite vercel.json transmet le chemin REST d'origine via ?path=...
+  let route = ''
+  const pathParam = (req.query as any)?.path ?? url.searchParams.get('path')
+  if (typeof pathParam === 'string' && pathParam) {
+    route = pathParam
+  } else if (Array.isArray(pathParam)) {
+    route = pathParam.join('/')
+  } else {
+    const segs = url.pathname.split('/').filter(Boolean)
+    if (segs[0] === 'api') segs.shift()
+    if (segs[0] === 'volt') segs.shift()
+    route = segs.join('/')
+  }
+  const parts = route.split('/').filter(Boolean)
   const method = req.method || 'GET'
 
   try {
