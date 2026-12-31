@@ -22,7 +22,7 @@ import isido from '../assets/isido.jpg'
 import xiaomiFace from '../assets/xiaomi-face.jpg'
 import xiaomiDos from '../assets/xiaomi-dos.jpg'
 
-export const WHATSAPP_NUMBER = '22800000000'
+export const WHATSAPP_NUMBER = '22871645867'
 export const CURRENCY = 'FCFA'
 
 export type Product = {
