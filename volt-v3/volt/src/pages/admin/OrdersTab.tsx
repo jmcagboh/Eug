@@ -1,0 +1,205 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ClipboardList, ChevronDown, MessageSquareText } from 'lucide-react'
+import { api } from '../../lib/api'
+import type { Order, OrderItem, OrderStatus } from '../../lib/types'
+import { formatPrice } from '../../data/products'
+import { Spinner, StatusBadge, STATUS_OPTIONS } from './ui'
+
+const FILTERS: { value: string; label: string }[] = [
+  { value: 'all', label: 'Toutes' },
+  { value: 'nouvelle', label: 'Nouvelles' },
+  { value: 'confirmee', label: 'Confirmées' },
+  { value: 'en_preparation', label: 'En préparation' },
+  { value: 'livree', label: 'Livrées' },
+  { value: 'annulee', label: 'Annulées' },
+]
+
+function parseItems(raw: Order['items'] | string): OrderItem[] {
+  if (Array.isArray(raw)) return raw
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+function formatDate(value: string): string {
+  try {
+    return new Date(value).toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return value
+  }
+}
+
+export default function OrdersTab() {
+  const [orders, setOrders] = useState<Order[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [filter, setFilter] = useState('all')
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [savingId, setSavingId] = useState<string | null>(null)
+
+  const load = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      setOrders(await api.adminOrders())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Chargement impossible.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  const filtered = useMemo(
+    () => (filter === 'all' ? orders : orders.filter((o) => o.status === filter)),
+    [orders, filter]
+  )
+
+  const changeStatus = async (order: Order, status: OrderStatus) => {
+    setSavingId(order.id)
+    try {
+      await api.setOrderStatus(order.id, status)
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)))
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'Mise à jour impossible.')
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  if (loading) return <Spinner label="Chargement des commandes…" />
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setFilter(f.value)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              filter === f.value
+                ? 'bg-electric text-white'
+                : 'bg-white/5 text-metal hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <p className="mb-4 rounded-xl border border-red-400/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+
+      {filtered.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-white/15 py-16 text-center">
+          <ClipboardList size={36} className="text-metal/60" />
+          <p className="max-w-xs text-sm text-metal">
+            {filter === 'all'
+              ? 'Aucune commande enregistrée pour le moment. Les commandes passées via le panier apparaîtront ici.'
+              : 'Aucune commande dans ce statut.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((order) => {
+            const items = parseItems(order.items)
+            const isOpen = expanded === order.id
+            return (
+              <div
+                key={order.id}
+                className="rounded-2xl border border-white/5 bg-panel p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-display text-base font-bold text-electric">
+                        {order.code}
+                      </span>
+                      <StatusBadge status={order.status} />
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-metal">{formatDate(order.created_at)}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold">
+                      {order.total === null || order.total === undefined
+                        ? 'Prix à confirmer'
+                        : formatPrice(order.total)}
+                    </span>
+                    <select
+                      value={order.status}
+                      disabled={savingId === order.id}
+                      onChange={(e) => changeStatus(order, e.target.value as OrderStatus)}
+                      className="rounded-full border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-semibold outline-none focus:border-electric disabled:opacity-50"
+                      aria-label="Changer le statut"
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s.value} value={s.value} className="bg-panel">
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <ul className="mt-3 space-y-1 text-sm">
+                  {items.map((item, index) => (
+                    <li key={index} className="flex justify-between gap-3 text-metal">
+                      <span className="min-w-0 truncate">
+                        <span className="text-white">{item.qty}×</span> {item.name}
+                        {item.color ? <span className="text-metal/70"> ({item.color})</span> : null}
+                      </span>
+                      <span className="shrink-0">
+                        {item.unitPrice === null || item.unitPrice === undefined
+                          ? '—'
+                          : formatPrice(item.unitPrice * item.qty)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                {order.message && (
+                  <div className="mt-3">
+                    <button
+                      onClick={() => setExpanded(isOpen ? null : order.id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-electric hover:underline"
+                    >
+                      <MessageSquareText size={14} />
+                      Message WhatsApp
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <pre className="mt-2 whitespace-pre-wrap rounded-xl border border-white/10 bg-black/40 p-3 text-xs leading-relaxed text-metal">
+                        {order.message}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

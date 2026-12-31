@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { PRODUCTS, Product, formatPrice } from '../data/products'
+import { type Product, formatPrice } from '../data/products'
 import { useCart } from '../store/cart'
+import { useCatalog } from '../store/catalog'
 
 function ProductCard({ product }: { product: Product }) {
   const [photo, setPhoto] = useState(0)
@@ -16,15 +17,21 @@ function ProductCard({ product }: { product: Product }) {
         type="button"
         onClick={() => setPhoto((p) => (p + 1) % product.photos.length)}
         disabled={!several}
-        className="relative block aspect-[4/5]"
+        className="relative block aspect-[4/5] w-full"
         aria-label={several ? `Voir une autre photo : ${product.name}` : product.name}
       >
-        <img
-          src={product.photos[photo]}
-          alt={`${product.name}, ${product.color}`}
-          loading="lazy"
-          className="w-full h-full object-cover"
-        />
+        {product.photos[photo] ? (
+          <img
+            src={product.photos[photo]}
+            alt={`${product.name}, ${product.color}`}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <div className="w-full h-full grid place-items-center text-metal text-xs">
+            Photo à venir
+          </div>
+        )}
         {several && (
           <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-1 text-[10px]">
             {photo + 1}/{product.photos.length}
@@ -53,6 +60,8 @@ function ProductCard({ product }: { product: Product }) {
 }
 
 export default function Order() {
+  const products = useCatalog((s) => s.products)
+
   return (
     <section id="commander" className="py-24 bg-ink">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
@@ -61,7 +70,7 @@ export default function Order() {
           Capacités et puissances reprises des étiquettes. Touchez une photo pour voir le dos.
         </p>
         <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
-          {PRODUCTS.map((p) => (
+          {products.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}
         </div>
