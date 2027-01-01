@@ -543,7 +543,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             city, delivery_zone_id, delivery_zone_name, delivery_fee, latitude, longitude,
             delivery_note, message)
          values ('V-' || lpad(nextval('order_code_seq')::text, 4, '0'),
-                 $1::jsonb, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                 $1::jsonb, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          returning id, code, status, created_at`,
         [
           JSON.stringify(cleanItems), total,
