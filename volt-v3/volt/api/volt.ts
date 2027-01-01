@@ -142,7 +142,8 @@ function setAuthCookie(res: VercelResponse, token: string) {
 }
 
 function clearAuthCookie(res: VercelResponse) {
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`)
+  const secure = process.env.VERCEL_ENV === 'production' ? '; Secure' : ''
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`)
 }
 
 // ─────────────────────────── Helpers HTTP ───────────────────────────
