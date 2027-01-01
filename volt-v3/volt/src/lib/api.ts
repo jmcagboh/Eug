@@ -1,5 +1,13 @@
 import type { Product } from '../data/products'
-import type { AdminUser, Health, Order, OrderStatus, SiteSettings } from './types'
+import type {
+  AdminAccount,
+  AdminUser,
+  DeliveryZone,
+  Health,
+  Order,
+  OrderStatus,
+  SiteSettings,
+} from './types'
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers)
@@ -28,14 +36,46 @@ export const api = {
   health: () => request<Health>('/api/health'),
   products: () => request<Product[]>('/api/products'),
   settings: () => request<SiteSettings>('/api/settings'),
-  createOrder: (payload: {
-    items: unknown[]
-    total: number | null
-    message?: string
-  }) =>
+  createOrder: (payload: Record<string, unknown>) =>
     request<{ id: string; code: string; status: string }>('/api/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  // Zones de livraison
+  deliveryZones: () => request<DeliveryZone[]>('/api/delivery-zones'),
+  adminDeliveryZones: () => request<DeliveryZone[]>('/api/delivery-zones?all=1'),
+  createDeliveryZone: (payload: Partial<DeliveryZone>) =>
+    request<DeliveryZone>('/api/delivery-zones', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDeliveryZone: (id: string, payload: Partial<DeliveryZone>) =>
+    request<DeliveryZone>(`/api/delivery-zones/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteDeliveryZone: (id: string) =>
+    request<{ deleted: boolean }>(`/api/delivery-zones/${id}`, { method: 'DELETE' }),
+
+  // Comptes administrateurs
+  adminAccounts: () => request<AdminAccount[]>('/api/admins'),
+  addAdmin: (email: string, password: string) =>
+    request<AdminAccount>('/api/admins', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  removeAdmin: (id: string) =>
+    request<{ deleted: boolean }>(`/api/admins/${id}`, { method: 'DELETE' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  changeEmail: (email: string, password: string) =>
+    request<{ user: AdminUser }>('/api/auth/change-email', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
     }),
 
   // Auth admin
@@ -81,7 +121,7 @@ export const api = {
     }),
 
   // Réglages (admin)
-  updateSettings: (settings: SiteSettings) =>
+  updateSettings: (settings: Partial<SiteSettings>) =>
     request<SiteSettings>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),

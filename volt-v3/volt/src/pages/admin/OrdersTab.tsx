@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ClipboardList, ChevronDown, MessageSquareText } from 'lucide-react'
+import {
+  ClipboardList,
+  ChevronDown,
+  MessageSquareText,
+  MapPin,
+  Phone,
+  User,
+  Navigation,
+  FileText,
+  Truck,
+} from 'lucide-react'
 import { api } from '../../lib/api'
 import type { Order, OrderItem, OrderStatus } from '../../lib/types'
 import { formatPrice } from '../../data/products'
@@ -174,6 +184,63 @@ export default function OrdersTab() {
                     </li>
                   ))}
                 </ul>
+
+                {(order.customer_name ||
+                  order.customer_phone ||
+                  order.customer_address ||
+                  order.delivery_zone_name ||
+                  order.city ||
+                  order.latitude != null) && (
+                  <div className="mt-3 space-y-1.5 rounded-xl border border-electric/20 bg-electric/5 p-3 text-xs">
+                    <p className="flex items-center gap-1.5 font-bold text-electric">
+                      <Truck size={14} /> Livraison
+                    </p>
+                    {order.customer_name && (
+                      <p className="flex items-center gap-2 text-metal">
+                        <User size={13} className="shrink-0" /> {order.customer_name}
+                      </p>
+                    )}
+                    {order.customer_phone && (
+                      <a
+                        href={`tel:${order.customer_phone}`}
+                        className="flex items-center gap-2 text-metal hover:text-electric"
+                      >
+                        <Phone size={13} className="shrink-0" /> {order.customer_phone}
+                      </a>
+                    )}
+                    {(order.delivery_zone_name || order.city) && (
+                      <p className="flex items-center gap-2 text-metal">
+                        <MapPin size={13} className="shrink-0" />
+                        {order.delivery_zone_name || order.city}
+                        {order.delivery_fee != null && (
+                          <span className="font-semibold text-electric">
+                            · {formatPrice(order.delivery_fee)}
+                          </span>
+                        )}
+                      </p>
+                    )}
+                    {order.customer_address && (
+                      <p className="flex items-start gap-2 text-metal">
+                        <MapPin size={13} className="mt-0.5 shrink-0" /> {order.customer_address}
+                      </p>
+                    )}
+                    {order.delivery_note && (
+                      <p className="flex items-start gap-2 text-metal">
+                        <FileText size={13} className="mt-0.5 shrink-0" /> {order.delivery_note}
+                      </p>
+                    )}
+                    {order.latitude != null && order.longitude != null && (
+                      <a
+                        href={`https://www.google.com/maps?q=${order.latitude},${order.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 pt-0.5 font-semibold text-electric hover:underline"
+                      >
+                        <Navigation size={13} /> Ouvrir la position GPS
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {order.message && (
                   <div className="mt-3">

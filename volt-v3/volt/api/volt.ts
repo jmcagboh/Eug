@@ -435,28 +435,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // ── Réglages ──
     if (route === 'settings' && method === 'GET') {
       const sql = await getSql()
-      const rows = await sql`select whatsapp_number, currency from settings where id = 1`
+      const rows = await sql`select whatsapp_number, currency, free_delivery_threshold from settings where id = 1`
       const row = rows[0]
       return res.status(200).json({
         whatsappNumber: row?.whatsapp_number ?? '22898606917',
         currency: row?.currency ?? 'FCFA',
+        freeDeliveryThreshold:
+          row?.free_delivery_threshold === null || row?.free_delivery_threshold === undefined
+            ? null
+            : Number(row.free_delivery_threshold),
       })
     }
 
     if (route === 'settings' && method === 'PUT') {
       requireAdmin(req)
       const sql = await getSql()
-      const { whatsappNumber, currency } = readBody(req)
-      const cleanNumber = String(whatsappNumber ?? '').replace(/[^\d]/g, '')
-      const cleanCurrency = String(currency ?? 'FCFA').trim().slice(0, 8) || 'FCFA'
-      if (cleanNumber.length < 8) throw new HttpError(400, 'Numéro WhatsApp invalide (indicatif pays inclus, chiffres uniquement).')
+      const body = readBody(req)
+      const existingRows = await sql`select whatsapp_number, currency, free_delivery_threshold from settings where id = 1`
+      const existing = existingRows[0] ?? {}
+
+      let cleanNumber = existing.whatsapp_number ?? '22898606917'
+      if (body.whatsappNumber !== undefined) {
+        cleanNumber = String(body.whatsappNumber).replace(/[^\d]/g, '')
+        if (cleanNumber.length < 8) {
+          throw new HttpError(400, 'Numéro WhatsApp invalide (indicatif pays inclus, chiffres uniquement).')
+        }
+      }
+      const cleanCurrency =
+        body.currency !== undefined
+          ? String(body.currency).trim().slice(0, 8) || 'FCFA'
+          : existing.currency ?? 'FCFA'
+
+      let threshold: number | null = existing.free_delivery_threshold ?? null
+      if (body.freeDeliveryThreshold !== undefined) {
+        if (body.freeDeliveryThreshold === null || body.freeDeliveryThreshold === '') {
+          threshold = null
+        } else {
+          const n = Number(body.freeDeliveryThreshold)
+          threshold = Number.isFinite(n) && n >= 0 ? Math.round(n) : null
+        }
+      }
+
       await sql.query(
-        `insert into settings (id, whatsapp_number, currency, updated_at) values (1,$1,$2,now())
+        `insert into settings (id, whatsapp_number, currency, free_delivery_threshold, updated_at)
+         values (1,$1,$2,$3,now())
          on conflict (id) do update set whatsapp_number=excluded.whatsapp_number,
-           currency=excluded.currency, updated_at=now()`,
-        [cleanNumber, cleanCurrency]
+           currency=excluded.currency, free_delivery_threshold=excluded.free_delivery_threshold,
+           updated_at=now()`,
+        [cleanNumber, cleanCurrency, threshold]
       )
-      return res.status(200).json({ whatsappNumber: cleanNumber, currency: cleanCurrency })
+      return res.status(200).json({
+        whatsappNumber: cleanNumber,
+        currency: cleanCurrency,
+        freeDeliveryThreshold: threshold,
+      })
     }
 
     // ── Commandes ──
@@ -465,6 +497,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const sql = await getSql()
       const rows = await sql`
         select id, code, items, total, customer_name, customer_phone, customer_address,
+               city, delivery_zone_id, delivery_zone_name, delivery_fee,
+               latitude, longitude, delivery_note,
                message, status, created_at from orders order by created_at desc limit 300`
       return res.status(200).json(rows)
     }
@@ -491,16 +525,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         payload.total === null || payload.total === undefined || Number.isNaN(Number(payload.total))
           ? null
           : Math.max(0, Math.round(Number(payload.total)))
+      const deliveryFee =
+        payload.deliveryFee === null || payload.deliveryFee === undefined || Number.isNaN(Number(payload.deliveryFee))
+          ? null
+          : Math.max(0, Math.round(Number(payload.deliveryFee)))
+      const latitude =
+        payload.latitude === null || payload.latitude === undefined || Number.isNaN(Number(payload.latitude))
+          ? null
+          : Number(payload.latitude)
+      const longitude =
+        payload.longitude === null || payload.longitude === undefined || Number.isNaN(Number(payload.longitude))
+          ? null
+          : Number(payload.longitude)
       const result = await sql.query(
-        `insert into orders (code, items, total, customer_name, customer_phone, customer_address, message)
-         values ('V-' || lpad(nextval('order_code_seq')::text, 4, '0'), $1::jsonb, $2, $3, $4, $5, $6)
+        `insert into orders
+           (code, items, total, customer_name, customer_phone, customer_address,
+            city, delivery_zone_id, delivery_zone_name, delivery_fee, latitude, longitude,
+            delivery_note, message)
+         values ('V-' || lpad(nextval('order_code_seq')::text, 4, '0'),
+                 $1::jsonb, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          returning id, code, status, created_at`,
         [
           JSON.stringify(cleanItems), total,
           payload.customerName ? String(payload.customerName).slice(0, 120) : null,
           payload.customerPhone ? String(payload.customerPhone).slice(0, 40) : null,
           payload.customerAddress ? String(payload.customerAddress).slice(0, 240) : null,
-          payload.message ? String(payload.message).slice(0, 2000) : null,
+          payload.city ? String(payload.city).slice(0, 120) : null,
+          payload.deliveryZoneId ? String(payload.deliveryZoneId) : null,
+          payload.deliveryZoneName ? String(payload.deliveryZoneName).slice(0, 120) : null,
+          deliveryFee,
+          latitude,
+          longitude,
+          payload.deliveryNote ? String(payload.deliveryNote).slice(0, 500) : null,
+          payload.message ? String(payload.message).slice(0, 3000) : null,
         ]
       )
       return res.status(201).json(result[0])
@@ -562,6 +619,176 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
       res.setHeader('Content-Length', buffer.length)
       return res.status(200).send(buffer)
+    }
+
+    // ── Zones de livraison ──
+    const mapZone = (z: any) => ({
+      id: z.id,
+      code: z.code ?? null,
+      name: z.name,
+      fee: z.fee === null || z.fee === undefined ? null : Number(z.fee),
+      sortOrder: z.sort_order ?? 0,
+      active: z.active !== false,
+    })
+
+    if (route === 'delivery-zones' && method === 'GET') {
+      const sql = await getSql()
+      const all = url.searchParams.get('all') === '1'
+      if (all) requireAdmin(req)
+      const rows = all
+        ? await sql`select * from delivery_zones order by sort_order asc, created_at asc`
+        : await sql`select id, code, name, fee, sort_order, active from delivery_zones where active = true order by sort_order asc, created_at asc`
+      return res.status(200).json(rows.map(mapZone))
+    }
+
+    if (route === 'delivery-zones' && method === 'POST') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const b = readBody(req)
+      const name = String(b.name ?? '').trim()
+      if (!name) throw new HttpError(400, 'Nom de zone requis.')
+      const fee =
+        b.fee === null || b.fee === '' || Number.isNaN(Number(b.fee))
+          ? null
+          : Math.max(0, Math.round(Number(b.fee)))
+      const sortOrder = Number.isFinite(Number(b.sortOrder)) ? Number(b.sortOrder) : 0
+      const code = b.code
+        ? String(b.code).trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 40)
+        : null
+      const inserted = await sql.query(
+        `insert into delivery_zones (code, name, fee, sort_order, active)
+         values ($1,$2,$3,$4,$5) returning *`,
+        [code, name, fee, sortOrder, b.active !== false]
+      )
+      return res.status(201).json(mapZone(inserted[0]))
+    }
+
+    if (parts[0] === 'delivery-zones' && parts[1] && !parts[2]) {
+      requireAdmin(req)
+      const sql = await getSql()
+      const zid = parts[1]
+      if (method === 'PUT' || method === 'PATCH') {
+        const b = readBody(req)
+        const existing = await sql`select * from delivery_zones where id = ${zid}::uuid`
+        const cur = existing[0]
+        if (!cur) throw new HttpError(404, 'Zone introuvable.')
+        const name = b.name !== undefined ? String(b.name).trim() || cur.name : cur.name
+        const fee =
+          b.fee === undefined
+            ? cur.fee
+            : b.fee === null || b.fee === '' || Number.isNaN(Number(b.fee))
+              ? null
+              : Math.max(0, Math.round(Number(b.fee)))
+        const sortOrder =
+          b.sortOrder !== undefined && Number.isFinite(Number(b.sortOrder))
+            ? Number(b.sortOrder)
+            : cur.sort_order
+        const active = b.active !== undefined ? b.active !== false : cur.active
+        const updated = await sql.query(
+          `update delivery_zones set name=$2, fee=$3, sort_order=$4, active=$5 where id=$1::uuid returning *`,
+          [zid, name, fee, sortOrder, active]
+        )
+        return res.status(200).json(mapZone(updated[0]))
+      }
+      if (method === 'DELETE') {
+        await sql.query(`delete from delivery_zones where id = $1::uuid`, [zid])
+        return res.status(200).json({ deleted: true, id: zid })
+      }
+    }
+
+    // ── Administrateurs (multi-comptes) ──
+    if (route === 'admins' && method === 'GET') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const rows = await sql`select id, email, created_at from admin_users order by created_at asc`
+      return res
+        .status(200)
+        .json(rows.map((a: any) => ({ id: a.id, email: a.email, createdAt: a.created_at })))
+    }
+
+    if (route === 'admins' && method === 'POST') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const { email, password } = readBody(req)
+      const cleanEmail = String(email ?? '').trim().toLowerCase()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new HttpError(400, 'Email invalide.')
+      if (!password || String(password).length < 8) {
+        throw new HttpError(400, 'Mot de passe : 8 caractères minimum.')
+      }
+      try {
+        const ins = await sql.query(
+          `insert into admin_users (email, password_hash) values ($1,$2)
+           returning id, email, created_at`,
+          [cleanEmail, hashPassword(String(password))]
+        )
+        return res
+          .status(201)
+          .json({ id: ins[0].id, email: ins[0].email, createdAt: ins[0].created_at })
+      } catch (e: any) {
+        if (e?.code === '23505' || String(e?.message ?? '').includes('unique')) {
+          throw new HttpError(409, 'Un administrateur avec cet email existe déjà.')
+        }
+        throw e
+      }
+    }
+
+    if (parts[0] === 'admins' && parts[1] && method === 'DELETE') {
+      const session = requireAdmin(req)
+      const sql = await getSql()
+      const aid = parts[1]
+      if (aid === session.sub) {
+        throw new HttpError(400, 'Tu ne peux pas supprimer ton propre compte ici.')
+      }
+      const countRows = await sql`select count(*)::int as n from admin_users`
+      if (Number(countRows[0]?.n ?? 0) <= 1) {
+        throw new HttpError(400, 'Impossible de supprimer le dernier administrateur.')
+      }
+      const del = await sql.query(`delete from admin_users where id = $1::uuid returning id`, [aid])
+      if (!del[0]) throw new HttpError(404, 'Administrateur introuvable.')
+      return res.status(200).json({ deleted: true, id: aid })
+    }
+
+    // ── Changer le mot de passe ──
+    if (route === 'auth/change-password' && method === 'POST') {
+      const session = requireAdmin(req)
+      const sql = await getSql()
+      const { currentPassword, newPassword } = readBody(req)
+      if (!newPassword || String(newPassword).length < 8) {
+        throw new HttpError(400, 'Nouveau mot de passe : 8 caractères minimum.')
+      }
+      const rows = await sql`select password_hash from admin_users where id = ${session.sub}::uuid`
+      const admin = rows[0]
+      if (!admin || !verifyPassword(String(currentPassword ?? ''), admin.password_hash)) {
+        throw new HttpError(401, 'Mot de passe actuel incorrect.')
+      }
+      await sql.query(`update admin_users set password_hash = $2 where id = $1::uuid`, [
+        session.sub,
+        hashPassword(String(newPassword)),
+      ])
+      return res.status(200).json({ ok: true })
+    }
+
+    // ── Changer l'email ──
+    if (route === 'auth/change-email' && method === 'POST') {
+      const session = requireAdmin(req)
+      const sql = await getSql()
+      const { email, password } = readBody(req)
+      const cleanEmail = String(email ?? '').trim().toLowerCase()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new HttpError(400, 'Email invalide.')
+      const rows = await sql`select password_hash from admin_users where id = ${session.sub}::uuid`
+      const admin = rows[0]
+      if (!admin || !verifyPassword(String(password ?? ''), admin.password_hash)) {
+        throw new HttpError(401, 'Mot de passe incorrect.')
+      }
+      const dup = await sql`select 1 from admin_users where email = ${cleanEmail} and id <> ${session.sub}::uuid limit 1`
+      if (dup[0]) throw new HttpError(409, 'Cet email est déjà utilisé par un autre administrateur.')
+      await sql.query(`update admin_users set email = $2 where id = $1::uuid`, [
+        session.sub,
+        cleanEmail,
+      ])
+      const token = signToken({ sub: session.sub, email: cleanEmail })
+      setAuthCookie(res, token)
+      return res.status(200).json({ user: { id: session.sub, email: cleanEmail } })
     }
 
     return res.status(404).json({ error: `Route API introuvable : ${method} /api/${route}` })

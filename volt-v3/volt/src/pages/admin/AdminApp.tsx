@@ -7,6 +7,8 @@ import {
   LogOut,
   ExternalLink,
   Loader2,
+  Truck,
+  ShieldCheck,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import type { AdminUser } from '../../lib/types'
@@ -15,16 +17,20 @@ import ConfigGuide from './ConfigGuide'
 import DashboardTab from './DashboardTab'
 import ProductsTab from './ProductsTab'
 import OrdersTab from './OrdersTab'
+import DeliveryTab from './DeliveryTab'
+import SecurityTab from './SecurityTab'
 import SettingsTab from './SettingsTab'
 
-type Tab = 'dashboard' | 'products' | 'orders' | 'settings'
+type Tab = 'dashboard' | 'products' | 'orders' | 'delivery' | 'settings' | 'security'
 type Gate = 'checking' | 'config' | 'setup' | 'login' | 'ready'
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
   { id: 'products', label: 'Produits', icon: <Package size={18} /> },
   { id: 'orders', label: 'Commandes', icon: <ClipboardList size={18} /> },
+  { id: 'delivery', label: 'Livraison', icon: <Truck size={18} /> },
   { id: 'settings', label: 'Réglages', icon: <Settings size={18} /> },
+  { id: 'security', label: 'Accès', icon: <ShieldCheck size={18} /> },
 ]
 
 export default function AdminApp() {
@@ -211,7 +217,15 @@ export default function AdminApp() {
           {tab === 'dashboard' && <DashboardTab onNavigate={setTab} />}
           {tab === 'products' && <ProductsTab />}
           {tab === 'orders' && <OrdersTab />}
+          {tab === 'delivery' && <DeliveryTab />}
           {tab === 'settings' && <SettingsTab />}
+          {tab === 'security' && (
+            <SecurityTab
+              currentAdminId={user?.id}
+              currentEmail={user?.email}
+              onEmailChanged={(email) => setUser((u) => (u ? { ...u, email } : u))}
+            />
+          )}
         </div>
       </main>
     </div>

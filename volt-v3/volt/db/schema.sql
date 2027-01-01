@@ -14,6 +14,7 @@ create table if not exists settings (
   id int primary key default 1,
   whatsapp_number text not null default '22898606917',
   currency text not null default 'FCFA',
+  free_delivery_threshold integer,            -- null = pas de seuil de livraison gratuite
   updated_at timestamptz not null default now(),
   constraint settings_singleton check (id = 1)
 );
@@ -76,12 +77,47 @@ create table if not exists orders (
   customer_name    text,
   customer_phone   text,
   customer_address text,
+  city             text,                         -- ville / zone de livraison (libellé)
+  delivery_zone_id uuid,
+  delivery_zone_name text,                       -- instantané du nom de zone
+  delivery_fee     integer,                      -- frais de livraison appliqués (null = à confirmer)
+  latitude         double precision,
+  longitude        double precision,
+  delivery_note    text,                         -- instructions / point de repère
   message          text,
   status           text not null default 'nouvelle',
   created_at       timestamptz not null default now()
 );
 create index if not exists orders_created_idx on orders(created_at desc);
 create index if not exists orders_status_idx on orders(status);
+
+-- ── Mises à jour idempotentes pour les bases déjà créées ────
+alter table orders add column if not exists city text;
+alter table orders add column if not exists delivery_zone_id uuid;
+alter table orders add column if not exists delivery_zone_name text;
+alter table orders add column if not exists delivery_fee integer;
+alter table orders add column if not exists latitude double precision;
+alter table orders add column if not exists longitude double precision;
+alter table orders add column if not exists delivery_note text;
+alter table settings add column if not exists free_delivery_threshold integer;
+
+-- ── Zones de livraison et frais ─────────────────────────────
+create table if not exists delivery_zones (
+  id          uuid primary key default gen_random_uuid(),
+  code        text unique,                       -- code stable pour le seed idempotent
+  name        text not null,                     -- ex : « Lomé », « Grand Lomé », « Intérieur »
+  fee         integer,                           -- FCFA ; null = tarif à confirmer
+  sort_order  integer not null default 0,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+insert into delivery_zones (code, name, fee, sort_order, active) values
+  ('pickup',    'Retrait en boutique',        0,    10, true),
+  ('lome',      'Livraison Lomé',             1000, 20, true),
+  ('grand-lome','Livraison périphérie Lomé',  2000, 30, true),
+  ('interieur', 'Intérieur du Togo (transport)', null, 40, true)
+on conflict (code) do nothing;
 
 -- ── Mise à jour automatique de updated_at ──────────────────────
 create or replace function volt_set_updated_at()
