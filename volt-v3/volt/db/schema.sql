@@ -86,6 +86,7 @@ create table if not exists orders (
   delivery_note    text,                         -- instructions / point de repère
   message          text,
   status           text not null default 'nouvelle',
+  driver_id        uuid,
   created_at       timestamptz not null default now()
 );
 create index if not exists orders_created_idx on orders(created_at desc);
@@ -99,7 +100,28 @@ alter table orders add column if not exists delivery_fee integer;
 alter table orders add column if not exists latitude double precision;
 alter table orders add column if not exists longitude double precision;
 alter table orders add column if not exists delivery_note text;
+alter table orders add column if not exists driver_id uuid;
+create index if not exists orders_driver_idx on orders(driver_id);
 alter table settings add column if not exists free_delivery_threshold integer;
+
+-- ── Livreurs attitrés (accès mobile restreint) ─────────────
+create table if not exists drivers (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  phone       text,
+  pin_hash    text not null,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'orders_driver_id_fkey') then
+    alter table orders
+      add constraint orders_driver_id_fkey
+      foreign key (driver_id) references drivers(id) on delete set null;
+  end if;
+end $$;
 
 -- ── Zones de livraison et frais ─────────────────────────────
 create table if not exists delivery_zones (

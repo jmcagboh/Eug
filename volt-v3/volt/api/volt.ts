@@ -111,13 +111,13 @@ function verifyToken(token: string): { sub: string; email: string } | null {
   }
 }
 
-function getToken(req: VercelRequest): string | null {
+function getToken(req: VercelRequest, cookieName: string = COOKIE_NAME): string | null {
   const cookieHeader = req.headers.cookie
   if (cookieHeader) {
     for (const part of cookieHeader.split(';')) {
       const i = part.indexOf('=')
       if (i === -1) continue
-      if (part.slice(0, i).trim() === COOKIE_NAME) {
+      if (part.slice(0, i).trim() === cookieName) {
         return decodeURIComponent(part.slice(i + 1).trim())
       }
     }
@@ -131,6 +131,33 @@ function requireAdmin(req: VercelRequest): { sub: string; email: string } {
   const session = verifyToken(getToken(req) ?? '')
   if (!session) throw new HttpError(401, 'Session administrateur invalide ou expirée.')
   return session
+}
+
+// ── Session livreur (cookie dédié + rôle « driver ») ─────────
+const DRIVER_COOKIE = 'volt_driver'
+
+function setDriverCookie(res: VercelResponse, token: string) {
+  const secure = process.env.VERCEL_ENV === 'production' ? '; Secure' : ''
+  res.setHeader(
+    'Set-Cookie',
+    `${DRIVER_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${TOKEN_TTL}; SameSite=Lax${secure}`
+  )
+}
+
+function clearDriverCookie(res: VercelResponse) {
+  const secure = process.env.VERCEL_ENV === 'production' ? '; Secure' : ''
+  res.setHeader(
+    'Set-Cookie',
+    `${DRIVER_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`
+  )
+}
+
+function requireDriver(req: VercelRequest): { sub: string; name?: string } {
+  const session = verifyToken(getToken(req, DRIVER_COOKIE) ?? '')
+  if (!session || (session as unknown as { role?: string }).role !== 'driver') {
+    throw new HttpError(401, 'Session livreur invalide ou expirée.')
+  }
+  return session as unknown as { sub: string; name?: string }
 }
 
 function setAuthCookie(res: VercelResponse, token: string) {
@@ -261,7 +288,14 @@ async function replacePhotos(sql: any, productId: string, photos: string[]) {
   }
 }
 
-const ORDER_STATUSES = ['nouvelle', 'confirmee', 'en_preparation', 'livree', 'annulee']
+const ORDER_STATUSES = [
+  'nouvelle',
+  'confirmee',
+  'en_preparation',
+  'en_livraison',
+  'livree',
+  'annulee',
+]
 
 // ─────────────────────────── Routeur ───────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -495,11 +529,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'orders' && method === 'GET') {
       requireAdmin(req)
       const sql = await getSql()
-      const rows = await sql`
-        select id, code, items, total, customer_name, customer_phone, customer_address,
-               city, delivery_zone_id, delivery_zone_name, delivery_fee,
-               latitude, longitude, delivery_note,
-               message, status, created_at from orders order by created_at desc limit 300`
+      const rows = await sql.query(`
+        select o.id, o.code, o.items, o.total, o.customer_name, o.customer_phone, o.customer_address,
+               o.city, o.delivery_zone_id, o.delivery_zone_name, o.delivery_fee,
+               o.latitude, o.longitude, o.delivery_note,
+               o.message, o.status, o.driver_id, d.name as driver_name, o.created_at
+          from orders o
+          left join drivers d on d.id = o.driver_id
+         order by o.created_at desc
+         limit 300`)
       return res.status(200).json(rows)
     }
 
@@ -789,6 +827,156 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const token = signToken({ sub: session.sub, email: cleanEmail })
       setAuthCookie(res, token)
       return res.status(200).json({ user: { id: session.sub, email: cleanEmail } })
+    }
+
+    // ═══════════════════ ESPACE LIVREUR ═══════════════════
+
+    if (route === 'driver/login' && method === 'POST') {
+      const sql = await getSql()
+      const { phone, pin } = readBody(req)
+      const digits = String(phone ?? '').replace(/[^\d]/g, '')
+      if (digits.length < 6 || !pin) throw new HttpError(400, 'Téléphone et code PIN requis.')
+      const rows = await sql`select * from drivers where active = true`
+      const tail = digits.slice(-8)
+      const driver = rows.find((d: any) => {
+        const stored = String(d.phone ?? '').replace(/[^\d]/g, '')
+        return stored === digits || stored.endsWith(tail)
+      })
+      if (!driver || !verifyPassword(String(pin), driver.pin_hash)) {
+        throw new HttpError(401, 'Téléphone ou code PIN incorrect.')
+      }
+      const token = signToken({ sub: driver.id, role: 'driver', name: driver.name })
+      setDriverCookie(res, token)
+      return res.status(200).json({ driver: { id: driver.id, name: driver.name, phone: driver.phone } })
+    }
+
+    if (route === 'driver/logout' && method === 'POST') {
+      clearDriverCookie(res)
+      return res.status(200).json({ loggedOut: true })
+    }
+
+    if (route === 'driver/me' && method === 'GET') {
+      const session = requireDriver(req)
+      const sql = await getSql()
+      const rows = await sql`select id, name, phone, active from drivers where id = ${session.sub}::uuid`
+      const driver = rows[0]
+      if (!driver || driver.active === false) throw new HttpError(401, 'Compte livreur inactif.')
+      return res.status(200).json({ driver })
+    }
+
+    if (route === 'driver/orders' && method === 'GET') {
+      const session = requireDriver(req)
+      const sql = await getSql()
+      const rows = await sql.query(
+        `select id, code, items, total, customer_name, customer_phone, customer_address,
+                city, delivery_zone_name, delivery_fee, latitude, longitude, delivery_note,
+                status, created_at
+           from orders where driver_id = $1::uuid
+           order by created_at desc limit 200`,
+        [session.sub]
+      )
+      return res.status(200).json(rows)
+    }
+
+    if (
+      parts[0] === 'driver' &&
+      parts[1] === 'orders' &&
+      parts[2] &&
+      parts[3] === 'status' &&
+      method === 'POST'
+    ) {
+      const session = requireDriver(req)
+      const sql = await getSql()
+      const orderId = parts[2]
+      const { status } = readBody(req)
+      const allowed = ['en_livraison', 'livree']
+      if (!allowed.includes(status)) throw new HttpError(400, 'Statut livreur invalide.')
+      const own = await sql`select id from orders where id = ${orderId}::uuid and driver_id = ${session.sub}::uuid`
+      if (!own[0]) throw new HttpError(404, 'Course introuvable ou non assignée à ce livreur.')
+      const updated = await sql`update orders set status = ${status} where id = ${orderId}::uuid returning id, code, status`
+      return res.status(200).json(updated[0])
+    }
+
+    // ═══════════════════ GESTION DES LIVREURS (ADMIN) ═══════════════════
+
+    if (route === 'drivers' && method === 'GET') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const rows = await sql`
+        select d.id, d.name, d.phone, d.active, d.created_at,
+               (select count(*)::int from orders o where o.driver_id = d.id) as deliveries
+          from drivers d order by d.created_at asc`
+      return res.status(200).json(rows)
+    }
+
+    if (route === 'drivers' && method === 'POST') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const { name, phone, pin } = readBody(req)
+      const cleanName = String(name ?? '').trim()
+      const digits = String(phone ?? '').replace(/[^\d]/g, '')
+      const cleanPin = String(pin ?? '').trim()
+      if (!cleanName) throw new HttpError(400, 'Nom du livreur requis.')
+      if (digits.length < 6) throw new HttpError(400, 'Téléphone du livreur invalide.')
+      if (!/^\d{4,8}$/.test(cleanPin)) throw new HttpError(400, 'Le code PIN doit contenir 4 à 8 chiffres.')
+      const inserted = await sql.query(
+        `insert into drivers (name, phone, pin_hash) values ($1, $2, $3)
+         returning id, name, phone, active, created_at`,
+        [cleanName, digits, hashPassword(cleanPin)]
+      )
+      return res.status(201).json(inserted[0])
+    }
+
+    if (parts[0] === 'drivers' && parts[1] && !parts[2]) {
+      requireAdmin(req)
+      const sql = await getSql()
+      const driverId = parts[1]
+
+      if (method === 'PATCH' || method === 'PUT') {
+        const b = readBody(req)
+        const rows = await sql`select * from drivers where id = ${driverId}::uuid`
+        const cur = rows[0]
+        if (!cur) throw new HttpError(404, 'Livreur introuvable.')
+        const name = b.name !== undefined ? String(b.name).trim() || cur.name : cur.name
+        const phone =
+          b.phone !== undefined
+            ? String(b.phone).replace(/[^\d]/g, '') || cur.phone
+            : cur.phone
+        const active = b.active !== undefined ? b.active !== false : cur.active
+        let pinHash = cur.pin_hash
+        if (b.pin && /^\d{4,8}$/.test(String(b.pin).trim())) {
+          pinHash = hashPassword(String(b.pin).trim())
+        }
+        const updated = await sql.query(
+          `update drivers set name=$2, phone=$3, active=$4, pin_hash=$5
+           where id=$1::uuid returning id, name, phone, active, created_at`,
+          [driverId, name, phone, active, pinHash]
+        )
+        return res.status(200).json(updated[0])
+      }
+
+      if (method === 'DELETE') {
+        await sql`delete from drivers where id = ${driverId}::uuid`
+        return res.status(200).json({ deleted: true, id: driverId })
+      }
+    }
+
+    // Assignation d'une commande à un livreur
+    if (parts[0] === 'orders' && parts[1] && parts[2] === 'assign' && method === 'POST') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const orderId = parts[1]
+      const { driverId } = readBody(req)
+      if (driverId) {
+        const d = await sql`select id from drivers where id = ${driverId}::uuid`
+        if (!d[0]) throw new HttpError(400, 'Livreur introuvable.')
+      }
+      const updated = await sql`
+        update orders set driver_id = ${driverId ?? null}::uuid
+        where id = ${orderId}::uuid
+        returning id, code, driver_id`
+      if (!updated[0]) throw new HttpError(404, 'Commande introuvable.')
+      return res.status(200).json(updated[0])
     }
 
     return res.status(404).json({ error: `Route API introuvable : ${method} /api/${route}` })

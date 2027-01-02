@@ -9,6 +9,7 @@ import {
   Loader2,
   Truck,
   ShieldCheck,
+  Bike,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import type { AdminUser } from '../../lib/types'
@@ -18,17 +19,19 @@ import DashboardTab from './DashboardTab'
 import ProductsTab from './ProductsTab'
 import OrdersTab from './OrdersTab'
 import DeliveryTab from './DeliveryTab'
+import DriversTab from './DriversTab'
 import SecurityTab from './SecurityTab'
 import SettingsTab from './SettingsTab'
 
-type Tab = 'dashboard' | 'products' | 'orders' | 'delivery' | 'settings' | 'security'
+type Tab = 'dashboard' | 'products' | 'orders' | 'delivery' | 'drivers' | 'settings' | 'security'
 type Gate = 'checking' | 'config' | 'setup' | 'login' | 'ready'
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
   { id: 'products', label: 'Produits', icon: <Package size={18} /> },
   { id: 'orders', label: 'Commandes', icon: <ClipboardList size={18} /> },
-  { id: 'delivery', label: 'Livraison', icon: <Truck size={18} /> },
+  { id: 'delivery', label: 'Zones', icon: <Truck size={18} /> },
+  { id: 'drivers', label: 'Livreurs', icon: <Bike size={18} /> },
   { id: 'settings', label: 'Réglages', icon: <Settings size={18} /> },
   { id: 'security', label: 'Accès', icon: <ShieldCheck size={18} /> },
 ]
@@ -218,6 +221,7 @@ export default function AdminApp() {
           {tab === 'products' && <ProductsTab />}
           {tab === 'orders' && <OrdersTab />}
           {tab === 'delivery' && <DeliveryTab />}
+          {tab === 'drivers' && <DriversTab />}
           {tab === 'settings' && <SettingsTab />}
           {tab === 'security' && (
             <SecurityTab

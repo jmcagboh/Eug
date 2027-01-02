@@ -112,6 +112,7 @@ const STATUS_STYLES: Record<string, string> = {
   nouvelle: 'bg-blue-500/15 text-blue-300 border-blue-400/20',
   confirmee: 'bg-amber-500/15 text-amber-300 border-amber-400/20',
   en_preparation: 'bg-purple-500/15 text-purple-300 border-purple-400/20',
+  en_livraison: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/20',
   livree: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/20',
   annulee: 'bg-red-500/15 text-red-300 border-red-400/20',
 }
@@ -120,6 +121,7 @@ const STATUS_LABELS: Record<string, string> = {
   nouvelle: 'Nouvelle',
   confirmee: 'Confirmée',
   en_preparation: 'En préparation',
+  en_livraison: 'En livraison',
   livree: 'Livrée',
   annulee: 'Annulée',
 }
@@ -140,6 +142,7 @@ export const STATUS_OPTIONS = [
   { value: 'nouvelle', label: 'Nouvelle' },
   { value: 'confirmee', label: 'Confirmée' },
   { value: 'en_preparation', label: 'En préparation' },
+  { value: 'en_livraison', label: 'En livraison' },
   { value: 'livree', label: 'Livrée' },
   { value: 'annulee', label: 'Annulée' },
 ]

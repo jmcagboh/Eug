@@ -31,6 +31,7 @@ export type OrderStatus =
   | 'nouvelle'
   | 'confirmee'
   | 'en_preparation'
+  | 'en_livraison'
   | 'livree'
   | 'annulee'
 
@@ -51,6 +52,8 @@ export type Order = {
   delivery_note?: string | null
   message?: string | null
   status: OrderStatus
+  driver_id?: string | null
+  driver_name?: string | null
   created_at: string
 }
 
@@ -67,4 +70,32 @@ export type AdminAccount = {
   id: string
   email: string
   createdAt: string
+}
+
+export type Driver = {
+  id: string
+  name: string
+  phone?: string | null
+  active?: boolean
+  deliveries?: number
+  created_at?: string
+}
+
+/** Commande telle que renvoyée à l'espace livreur (colonnes snake_case de la base). */
+export type DriverOrder = {
+  id: string
+  code: string
+  items: OrderItem[] | string
+  total: number | null
+  customer_name?: string | null
+  customer_phone?: string | null
+  customer_address?: string | null
+  city?: string | null
+  delivery_zone_name?: string | null
+  delivery_fee?: number | null
+  latitude?: number | null
+  longitude?: number | null
+  delivery_note?: string | null
+  status: OrderStatus
+  created_at: string
 }

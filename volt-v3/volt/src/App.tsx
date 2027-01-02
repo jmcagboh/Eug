@@ -8,8 +8,9 @@ import About from './pages/About'
 import Contact from './pages/Contact'
 import { useCatalog } from './store/catalog'
 
-// L'admin est chargé uniquement sur /admin (chunk séparé).
+// L'admin et l'espace livreur sont chargés à la demande (chunks séparés).
 const AdminApp = lazy(() => import('./pages/admin/AdminApp'))
+const DriverApp = lazy(() => import('./pages/driver/DriverApp'))
 
 function AdminFallback() {
   return (
@@ -59,6 +60,15 @@ export default function App() {
         element={
           <Suspense fallback={<AdminFallback />}>
             <AdminApp />
+          </Suspense>
+        }
+      />
+      {/* Espace livreur : page mobile autonome */}
+      <Route
+        path="/livreur/*"
+        element={
+          <Suspense fallback={<AdminFallback />}>
+            <DriverApp />
           </Suspense>
         }
       />

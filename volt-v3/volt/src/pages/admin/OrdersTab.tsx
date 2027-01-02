@@ -9,9 +9,10 @@ import {
   Navigation,
   FileText,
   Truck,
+  Bike,
 } from 'lucide-react'
 import { api } from '../../lib/api'
-import type { Order, OrderItem, OrderStatus } from '../../lib/types'
+import type { Driver, Order, OrderItem, OrderStatus } from '../../lib/types'
 import { formatPrice } from '../../data/products'
 import { Spinner, StatusBadge, STATUS_OPTIONS } from './ui'
 
@@ -20,6 +21,7 @@ const FILTERS: { value: string; label: string }[] = [
   { value: 'nouvelle', label: 'Nouvelles' },
   { value: 'confirmee', label: 'Confirmées' },
   { value: 'en_preparation', label: 'En préparation' },
+  { value: 'en_livraison', label: 'En livraison' },
   { value: 'livree', label: 'Livrées' },
   { value: 'annulee', label: 'Annulées' },
 ]
@@ -57,12 +59,19 @@ export default function OrdersTab() {
   const [filter, setFilter] = useState('all')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [drivers, setDrivers] = useState<Driver[]>([])
+  const [assigningId, setAssigningId] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
     setError(null)
     try {
-      setOrders(await api.adminOrders())
+      const [ordersData, driversData] = await Promise.all([
+        api.adminOrders(),
+        api.adminDrivers().catch(() => [] as Driver[]),
+      ])
+      setOrders(ordersData)
+      setDrivers(driversData)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chargement impossible.')
     } finally {
@@ -73,6 +82,28 @@ export default function OrdersTab() {
   useEffect(() => {
     load()
   }, [])
+
+  const assignDriver = async (order: Order, driverId: string) => {
+    setAssigningId(order.id)
+    try {
+      await api.assignOrder(order.id, driverId || null)
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                driver_id: driverId || null,
+                driver_name: drivers.find((d) => d.id === driverId)?.name ?? null,
+              }
+            : o
+        )
+      )
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'Assignation impossible.')
+    } finally {
+      setAssigningId(null)
+    }
+  }
 
   const filtered = useMemo(
     () => (filter === 'all' ? orders : orders.filter((o) => o.status === filter)),
@@ -167,6 +198,29 @@ export default function OrdersTab() {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2">
+                  <Bike size={15} className="shrink-0 text-electric" />
+                  <select
+                    value={order.driver_id ?? ''}
+                    disabled={assigningId === order.id}
+                    onChange={(e) => assignDriver(order, e.target.value)}
+                    className="w-full bg-transparent text-xs font-semibold outline-none disabled:opacity-50"
+                    aria-label="Assigner un livreur"
+                  >
+                    <option value="" className="bg-panel">
+                      {drivers.length === 0
+                        ? 'Aucun livreur — crée un compte dans l’onglet Livreurs'
+                        : 'Non assignée — choisir un livreur…'}
+                    </option>
+                    {drivers.map((d) => (
+                      <option key={d.id} value={d.id} className="bg-panel">
+                        {d.name}
+                        {d.active === false ? ' (inactif)' : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <ul className="mt-3 space-y-1 text-sm">

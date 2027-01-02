@@ -3,6 +3,8 @@ import type {
   AdminAccount,
   AdminUser,
   DeliveryZone,
+  Driver,
+  DriverOrder,
   Health,
   Order,
   OrderStatus,
@@ -126,4 +128,34 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),
+
+  // ── Livreurs (admin) ──
+  adminDrivers: () => request<Driver[]>('/api/drivers'),
+  createDriver: (payload: { name: string; phone: string; pin: string }) =>
+    request<Driver>('/api/drivers', { method: 'POST', body: JSON.stringify(payload) }),
+  updateDriver: (id: string, payload: Partial<{ name: string; phone: string; pin: string; active: boolean }>) =>
+    request<Driver>(`/api/drivers/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteDriver: (id: string) =>
+    request<{ deleted: boolean }>(`/api/drivers/${id}`, { method: 'DELETE' }),
+  assignOrder: (orderId: string, driverId: string | null) =>
+    request<{ id: string; driver_id: string | null }>(`/api/orders/${orderId}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ driverId }),
+    }),
+
+  // ── Espace livreur ──
+  driverLogin: (phone: string, pin: string) =>
+    request<{ driver: Driver }>('/api/driver/login', {
+      method: 'POST',
+      body: JSON.stringify({ phone, pin }),
+    }),
+  driverLogout: () =>
+    request<{ loggedOut: boolean }>('/api/driver/logout', { method: 'POST' }),
+  driverMe: () => request<{ driver: Driver }>('/api/driver/me'),
+  driverOrders: () => request<DriverOrder[]>('/api/driver/orders'),
+  driverSetOrderStatus: (id: string, status: 'en_livraison' | 'livree') =>
+    request<{ id: string; code: string; status: OrderStatus }>(
+      `/api/driver/orders/${id}/status`,
+      { method: 'POST', body: JSON.stringify({ status }) }
+    ),
 }
