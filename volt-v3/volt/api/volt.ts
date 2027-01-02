@@ -93,7 +93,15 @@ function signToken(payload: Record<string, unknown>): string {
   return `${data}.${signature}`
 }
 
-function verifyToken(token: string): { sub: string; email: string } | null {
+type SessionPayload = {
+  sub: string
+  email?: string
+  role?: string
+  name?: string
+  [key: string]: unknown
+}
+
+function verifyToken(token: string): SessionPayload | null {
   try {
     const parts = token.split('.')
     if (parts.length !== 3) return null
