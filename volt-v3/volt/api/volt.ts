@@ -105,7 +105,12 @@ function verifyToken(token: string): { sub: string; email: string } | null {
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
     if (decoded.exp && decoded.exp < Math.floor(Date.now() / 1000)) return null
-    return { sub: decoded.sub, email: decoded.email }
+    return {
+      sub: decoded.sub,
+      email: decoded.email,
+      role: decoded.role as string | undefined,
+      name: decoded.name as string | undefined,
+    }
   } catch {
     return null
   }
@@ -129,8 +134,10 @@ function getToken(req: VercelRequest, cookieName: string = COOKIE_NAME): string 
 
 function requireAdmin(req: VercelRequest): { sub: string; email: string } {
   const session = verifyToken(getToken(req) ?? '')
-  if (!session) throw new HttpError(401, 'Session administrateur invalide ou expirée.')
-  return session
+  if (!session || (session as unknown as { role?: string }).role === 'driver') {
+    throw new HttpError(401, 'Session administrateur invalide ou expirée.')
+  }
+  return session as { sub: string; email: string }
 }
 
 // ── Session livreur (cookie dédié + rôle « driver ») ─────────
