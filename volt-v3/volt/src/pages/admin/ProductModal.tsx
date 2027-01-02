@@ -15,6 +15,8 @@ type FormState = {
   power: string
   cables: string
   sortOrder: string
+  stock: string
+  lowStock: string
   active: boolean
 }
 
@@ -28,6 +30,8 @@ const EMPTY: FormState = {
   power: '',
   cables: '',
   sortOrder: '0',
+  stock: '',
+  lowStock: '3',
   active: true,
 }
 
@@ -64,6 +68,8 @@ export default function ProductModal({
         power: product.power ?? '',
         cables: product.cables ?? '',
         sortOrder: String(product.sortOrder ?? 0),
+        stock: product.stock === null || product.stock === undefined ? '' : String(product.stock),
+        lowStock: String(product.lowStockThreshold ?? 3),
         active: product.active !== false,
       })
       setPhotos(product.photos ?? [])
@@ -127,6 +133,8 @@ export default function ProductModal({
       power: form.power.trim() || null,
       cables: form.cables.trim() || null,
       sortOrder: Number(form.sortOrder) || 0,
+      stock: form.stock.trim() === '' ? null : Math.max(0, Math.round(Number(form.stock) || 0)),
+      lowStockThreshold: Math.max(0, Math.round(Number(form.lowStock) || 0)),
       active: form.active,
       photos,
     }
@@ -248,6 +256,31 @@ export default function ProductModal({
               value={form.slug}
               onChange={(e) => set('slug', e.target.value)}
               placeholder="compacte-20w"
+            />
+          </Field>
+
+          <Field
+            label="Stock restant"
+            hint="Quantité de modèles disponibles. Laisser vide = stock non suivi / illimité."
+          >
+            <input
+              type="number"
+              min={0}
+              className={inputClass}
+              value={form.stock}
+              onChange={(e) => set('stock', e.target.value)}
+              placeholder="Ex. 12"
+            />
+          </Field>
+
+          <Field label="Alerte stock bas à" hint="Prévenir quand il reste ce nombre ou moins.">
+            <input
+              type="number"
+              min={0}
+              className={inputClass}
+              value={form.lowStock}
+              onChange={(e) => set('lowStock', e.target.value)}
+              placeholder="3"
             />
           </Field>
 

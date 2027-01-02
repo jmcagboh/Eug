@@ -213,7 +213,8 @@ function sendError(res: VercelResponse, error: unknown) {
 // ─────────────────────────── Produits : mapping ───────────────────────────
 const PRODUCT_SELECT = `
   select p.id, p.slug, p.name, p.color, p.price, p.capacity, p.power, p.cables,
-         p.active, p.sort_order, p.created_at, p.updated_at,
+         p.active, p.sort_order, p.stock, p.low_stock_threshold,
+         p.created_at, p.updated_at,
          coalesce((select json_agg(url order by sort_order asc, created_at asc)
                      from product_photos pp where pp.product_id = p.id), '[]'::json) as photos
     from products p
@@ -231,6 +232,11 @@ function mapProduct(row: any) {
     cables: row.cables ?? null,
     active: row.active ?? true,
     sortOrder: row.sort_order ?? 0,
+    stock: row.stock === null || row.stock === undefined ? null : Number(row.stock),
+    lowStockThreshold:
+      row.low_stock_threshold === null || row.low_stock_threshold === undefined
+        ? 3
+        : Number(row.low_stock_threshold),
     photos: Array.isArray(row.photos) ? row.photos : [],
   }
 }
@@ -278,6 +284,17 @@ function normalizeProduct(input: any) {
     input?.price === null || input?.price === undefined || input?.price === '' || Number.isNaN(Number(input.price))
       ? null
       : Math.max(0, Math.round(Number(input.price)))
+  const stock =
+    input?.stock === null || input?.stock === undefined || input?.stock === '' || Number.isNaN(Number(input.stock))
+      ? null
+      : Math.max(0, Math.round(Number(input.stock)))
+  const lowStockThreshold =
+    input?.lowStockThreshold === null ||
+    input?.lowStockThreshold === undefined ||
+    input?.lowStockThreshold === '' ||
+    Number.isNaN(Number(input.lowStockThreshold))
+      ? 3
+      : Math.max(0, Math.round(Number(input.lowStockThreshold)))
   return {
     name,
     color: String(input?.color ?? '').trim(),
@@ -287,6 +304,8 @@ function normalizeProduct(input: any) {
     cables: input?.cables ? String(input.cables).trim() : null,
     active: input?.active !== false,
     sortOrder: Number.isFinite(Number(input?.sortOrder)) ? Number(input.sortOrder) : 0,
+    stock,
+    lowStockThreshold,
     photos: Array.isArray(input?.photos)
       ? input.photos.map((p: unknown) => String(p).trim()).filter(Boolean)
       : [],
@@ -311,6 +330,28 @@ const ORDER_STATUSES = [
   'livree',
   'annulee',
 ]
+
+// Statuts à partir desquels la commande est considérée comme confirmée :
+// le stock des modèles suivis est alors déduit (une seule fois).
+const STOCK_DEDUCT_STATUSES = ['confirmee', 'en_preparation', 'en_livraison', 'livree']
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+async function applyOrderStock(sql: any, order: any, action: 'deduct' | 'restore') {
+  const items: any[] = Array.isArray(order?.items) ? order.items : []
+  for (const item of items) {
+    const productId = item?.productId ? String(item.productId) : ''
+    const qty = Math.max(1, Math.round(Number(item?.qty) || 1))
+    if (!UUID_RE.test(productId)) continue // produit de secours / non suivi
+    if (action === 'deduct') {
+      await sql`update products set stock = stock - ${qty}
+                where id = ${productId}::uuid and stock is not null`
+    } else {
+      await sql`update products set stock = stock + ${qty}
+                where id = ${productId}::uuid and stock is not null`
+    }
+  }
+}
 
 // ─────────────────────────── Routeur ───────────────────────────
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -428,9 +469,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!input.name) throw new HttpError(400, 'Le nom du produit est obligatoire.')
       const slug = await ensureUniqueSlug(sql, slugify(String(body.slug || input.name)))
       const inserted = await sql.query(
-        `insert into products (slug, name, color, price, capacity, power, cables, active, sort_order)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-        [slug, input.name, input.color, input.price, input.capacity, input.power, input.cables, input.active, input.sortOrder]
+        `insert into products (slug, name, color, price, capacity, power, cables, active, sort_order, stock, low_stock_threshold)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+        [slug, input.name, input.color, input.price, input.capacity, input.power, input.cables, input.active, input.sortOrder, input.stock, input.lowStockThreshold]
       )
       const productId = inserted[0].id
       await replacePhotos(sql, productId, input.photos)
@@ -465,7 +506,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ? {
                 slug: existing.slug, name: existing.name, color: existing.color, price: existing.price,
                 capacity: existing.capacity, power: existing.power, cables: existing.cables,
-                active: existing.active, sortOrder: existing.sortOrder, photos: existing.photos, ...raw,
+                active: existing.active, sortOrder: existing.sortOrder, photos: existing.photos,
+                stock: existing.stock, lowStockThreshold: existing.lowStockThreshold, ...raw,
               }
             : raw
         const input = normalizeProduct(merged)
@@ -473,8 +515,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const slug = await ensureUniqueSlug(sql, slugify(String(merged.slug || input.name)), id)
         await sql.query(
           `update products set slug=$2, name=$3, color=$4, price=$5, capacity=$6, power=$7,
-             cables=$8, active=$9, sort_order=$10, updated_at=now() where id=$1::uuid`,
-          [id, slug, input.name, input.color, input.price, input.capacity, input.power, input.cables, input.active, input.sortOrder]
+             cables=$8, active=$9, sort_order=$10, stock=$11, low_stock_threshold=$12, updated_at=now()
+           where id=$1::uuid`,
+          [id, slug, input.name, input.color, input.price, input.capacity, input.power, input.cables, input.active, input.sortOrder, input.stock, input.lowStockThreshold]
         )
         if (Array.isArray(merged.photos)) await replacePhotos(sql, id, input.photos)
         return res.status(200).json(await getProduct(sql, id))
@@ -548,7 +591,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         select o.id, o.code, o.items, o.total, o.customer_name, o.customer_phone, o.customer_address,
                o.city, o.delivery_zone_id, o.delivery_zone_name, o.delivery_fee,
                o.latitude, o.longitude, o.delivery_note,
-               o.message, o.status, o.driver_id, d.name as driver_name, o.created_at
+               o.message, o.status, o.driver_id, o.stock_deducted, d.name as driver_name, o.created_at
           from orders o
           left join drivers d on d.id = o.driver_id
          order by o.created_at desc
@@ -616,6 +659,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(201).json(result[0])
     }
 
+    if (parts[0] === 'orders' && parts[1] && !parts[2] && method === 'DELETE') {
+      requireAdmin(req)
+      const sql = await getSql()
+      const orderRows = await sql`select id, items, stock_deducted from orders where id = ${parts[1]}::uuid`
+      const order = orderRows[0]
+      if (!order) throw new HttpError(404, 'Commande introuvable.')
+      // Supprimer une commande confirmée restitue le stock déduit.
+      if (order.stock_deducted) await applyOrderStock(sql, order, 'restore')
+      await sql`delete from orders where id = ${parts[1]}::uuid`
+      return res.status(200).json({ deleted: true, id: parts[1] })
+    }
+
     if (parts[0] === 'orders' && parts[1] && !parts[2] && (method === 'PATCH' || method === 'PUT')) {
       requireAdmin(req)
       const sql = await getSql()
@@ -623,11 +678,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!ORDER_STATUSES.includes(status)) {
         throw new HttpError(400, `Statut invalide. Autorisés : ${ORDER_STATUSES.join(', ')}`)
       }
+
+      const currentRows = await sql`
+        select id, items, stock_deducted from orders where id = ${parts[1]}::uuid`
+      const current = currentRows[0]
+      if (!current) throw new HttpError(404, 'Commande introuvable.')
+
+      let deducted = current.stock_deducted === true
+
+      if (status === 'annulee') {
+        // Annulation : si le stock avait été déduit, on le restitue.
+        if (deducted) {
+          await applyOrderStock(sql, current, 'restore')
+          deducted = false
+        }
+      } else if (STOCK_DEDUCT_STATUSES.includes(status) && !deducted) {
+        // Confirmation / préparation / livraison : déduction unique du stock suivi.
+        await applyOrderStock(sql, current, 'deduct')
+        deducted = true
+      }
+
       const rows = await sql.query(
-        'update orders set status = $2 where id = $1::uuid returning id, code, status',
-        [parts[1], status]
+        'update orders set status = $2, stock_deducted = $3 where id = $1::uuid returning id, code, status, stock_deducted',
+        [parts[1], status, deducted]
       )
-      if (rows.length === 0) throw new HttpError(404, 'Commande introuvable.')
       return res.status(200).json(rows[0])
     }
 

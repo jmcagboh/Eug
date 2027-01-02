@@ -10,6 +10,10 @@ import {
   FileText,
   Truck,
   Bike,
+  Trash2,
+  CheckCircle2,
+  X,
+  PackageCheck,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import type { Driver, Order, OrderItem, OrderStatus } from '../../lib/types'
@@ -18,7 +22,7 @@ import { Spinner, StatusBadge, STATUS_OPTIONS } from './ui'
 
 const FILTERS: { value: string; label: string }[] = [
   { value: 'all', label: 'Toutes' },
-  { value: 'nouvelle', label: 'Nouvelles' },
+  { value: 'nouvelle', label: 'En attente' },
   { value: 'confirmee', label: 'Confirmées' },
   { value: 'en_preparation', label: 'En préparation' },
   { value: 'en_livraison', label: 'En livraison' },
@@ -82,6 +86,19 @@ export default function OrdersTab() {
   useEffect(() => {
     load()
   }, [])
+
+  const removeOrder = async (order: Order) => {
+    const message = order.stock_deducted
+      ? `Supprimer la commande ${order.code} ? Le stock qui avait été déduit sera restitué. Action irréversible.`
+      : `Supprimer la commande ${order.code} ? Action irréversible.`
+    if (!window.confirm(message)) return
+    try {
+      await api.deleteOrder(order.id)
+      setOrders((prev) => prev.filter((o) => o.id !== order.id))
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'Suppression impossible.')
+    }
+  }
 
   const assignDriver = async (order: Order, driverId: string) => {
     setAssigningId(order.id)
@@ -174,6 +191,14 @@ export default function OrdersTab() {
                         {order.code}
                       </span>
                       <StatusBadge status={order.status} />
+                      {order.stock_deducted && (
+                        <span
+                          title="Le stock de ces modèles a été déduit"
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                        >
+                          <PackageCheck size={11} /> Stock déduit
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 text-[11px] text-metal">{formatDate(order.created_at)}</p>
                   </div>
@@ -197,8 +222,38 @@ export default function OrdersTab() {
                         </option>
                       ))}
                     </select>
+                    <button
+                      onClick={() => removeOrder(order)}
+                      aria-label="Supprimer la commande"
+                      title="Supprimer"
+                      className="rounded-full bg-white/5 p-2 text-metal transition-colors hover:bg-red-500/80 hover:text-white"
+                    >
+                      <Trash2 size={15} />
+                    </button>
                   </div>
                 </div>
+
+                {order.status === 'nouvelle' && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-400/15 bg-amber-500/5 px-3 py-2.5">
+                    <button
+                      onClick={() => changeStatus(order, 'confirmee')}
+                      disabled={savingId === order.id}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      <CheckCircle2 size={14} /> Confirmer
+                    </button>
+                    <button
+                      onClick={() => changeStatus(order, 'annulee')}
+                      disabled={savingId === order.id}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/5 px-3.5 py-1.5 text-xs font-bold text-red-300 transition hover:bg-red-500/15 disabled:opacity-50"
+                    >
+                      <X size={14} /> Annuler
+                    </button>
+                    <span className="text-[10px] leading-snug text-metal">
+                      Demande WhatsApp en attente — le stock n’est déduit qu’à la confirmation.
+                    </span>
+                  </div>
+                )}
 
                 <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/5 bg-black/25 px-3 py-2">
                   <Bike size={15} className="shrink-0 text-electric" />

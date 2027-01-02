@@ -118,7 +118,7 @@ const STATUS_STYLES: Record<string, string> = {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  nouvelle: 'Nouvelle',
+  nouvelle: 'En attente',
   confirmee: 'Confirmée',
   en_preparation: 'En préparation',
   en_livraison: 'En livraison',

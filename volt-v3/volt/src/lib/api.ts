@@ -117,10 +117,12 @@ export const api = {
   // Commandes (admin)
   adminOrders: () => request<Order[]>('/api/orders'),
   setOrderStatus: (id: string, status: OrderStatus) =>
-    request<{ id: string; code: string; status: OrderStatus }>(`/api/orders/${id}`, {
+    request<{ id: string; code: string; status: OrderStatus; stock_deducted?: boolean }>(`/api/orders/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+  deleteOrder: (id: string) =>
+    request<{ deleted: boolean }>(`/api/orders/${id}`, { method: 'DELETE' }),
 
   // Réglages (admin)
   updateSettings: (settings: Partial<SiteSettings>) =>

@@ -44,15 +44,31 @@ function ProductCard({ product }: { product: Product }) {
           {[product.color, product.capacity, product.power].filter(Boolean).join(' · ')}
         </p>
         {product.cables && <p className="text-xs text-metal">Câbles : {product.cables}</p>}
-        <p className="mt-auto pt-2 font-semibold text-electric">{formatPrice(product.price)}</p>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+          <p className="font-semibold text-electric">{formatPrice(product.price)}</p>
+          {product.stock === 0 ? (
+            <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-300">
+              Épuisé
+            </span>
+          ) : product.stock != null && product.stock <= (product.lowStockThreshold ?? 3) ? (
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+              Plus que {product.stock}
+            </span>
+          ) : null}
+        </div>
         <button
           type="button"
+          disabled={product.stock === 0}
           onClick={() =>
             add({ id: product.id, name: product.name, color: product.color, price: product.price })
           }
-          className="mt-2 rounded-full bg-electric py-2 text-sm font-semibold hover:bg-white hover:text-ink transition-colors"
+          className="mt-2 rounded-full bg-electric py-2 text-sm font-semibold transition-colors hover:bg-white hover:text-ink disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-metal"
         >
-          {quantity ? `Ajouter (${quantity} au panier)` : 'Ajouter au panier'}
+          {product.stock === 0
+            ? 'Épuisé'
+            : quantity
+              ? `Ajouter (${quantity} au panier)`
+              : 'Ajouter au panier'}
         </button>
       </div>
     </article>

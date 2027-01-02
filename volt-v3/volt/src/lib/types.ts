@@ -54,6 +54,7 @@ export type Order = {
   status: OrderStatus
   driver_id?: string | null
   driver_name?: string | null
+  stock_deducted?: boolean
   created_at: string
 }
 

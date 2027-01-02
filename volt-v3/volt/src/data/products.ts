@@ -23,6 +23,9 @@ export type Product = {
   photos: string[]
   active?: boolean
   sortOrder?: number
+  /** null / undefined = stock non suivi (illimité) */
+  stock?: number | null
+  lowStockThreshold?: number | null
 }
 
 const TROIS = 'Lightning, USB-C, Micro-USB'

@@ -7,6 +7,36 @@ import { formatPrice } from '../../data/products'
 import { Button, Spinner } from './ui'
 import ProductModal from './ProductModal'
 
+function StockBadge({ stock, threshold }: { stock?: number | null; threshold?: number | null }) {
+  if (stock === null || stock === undefined) {
+    return (
+      <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-metal/60">
+        stock non suivi
+      </span>
+    )
+  }
+  if (stock <= 0) {
+    return (
+      <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-300">
+        Rupture
+      </span>
+    )
+  }
+  const limit = threshold ?? 3
+  if (stock <= limit) {
+    return (
+      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+        Plus que {stock}
+      </span>
+    )
+  }
+  return (
+    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+      {stock} en stock
+    </span>
+  )
+}
+
 export default function ProductsTab() {
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
@@ -150,9 +180,10 @@ export default function ProductsTab() {
                 <p className="truncate text-xs text-metal">
                   {[product.color, product.capacity, product.power].filter(Boolean).join(' · ')}
                 </p>
-                <p className="mt-0.5 text-sm font-semibold text-electric">
-                  {formatPrice(product.price)}
-                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-sm font-semibold text-electric">{formatPrice(product.price)}</p>
+                  <StockBadge stock={product.stock} threshold={product.lowStockThreshold} />
+                </div>
               </div>
 
               <label className="hidden sm:flex items-center gap-2 text-xs text-metal cursor-pointer select-none">

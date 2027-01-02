@@ -35,6 +35,8 @@ create table if not exists products (
   cables      text,
   active      boolean not null default true,
   sort_order  integer not null default 0,
+  stock       integer,                          -- null = stock non suivi / illimité
+  low_stock_threshold integer not null default 3,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
@@ -87,6 +89,7 @@ create table if not exists orders (
   message          text,
   status           text not null default 'nouvelle',
   driver_id        uuid,
+  stock_deducted   boolean not null default false,
   created_at       timestamptz not null default now()
 );
 create index if not exists orders_created_idx on orders(created_at desc);
@@ -101,8 +104,11 @@ alter table orders add column if not exists latitude double precision;
 alter table orders add column if not exists longitude double precision;
 alter table orders add column if not exists delivery_note text;
 alter table orders add column if not exists driver_id uuid;
+alter table orders add column if not exists stock_deducted boolean not null default false;
 create index if not exists orders_driver_idx on orders(driver_id);
 alter table settings add column if not exists free_delivery_threshold integer;
+alter table products add column if not exists stock integer;
+alter table products add column if not exists low_stock_threshold integer not null default 3;
 
 -- ── Livreurs attitrés (accès mobile restreint) ─────────────
 create table if not exists drivers (
